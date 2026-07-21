@@ -1,0 +1,69 @@
+import { useEffect, useRef } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import TabBar from './components/TabBar.jsx';
+import { runReminderScan } from './data/notifications.js';
+import GoalsPage from './pages/GoalsPage.jsx';
+import PlannerPage from './pages/PlannerPage.jsx';
+import ContactsPage from './pages/ContactsPage.jsx';
+import ContactDetailPage from './pages/ContactDetailPage.jsx';
+import MapPage from './pages/MapPage.jsx';
+import MorePage from './pages/MorePage.jsx';
+import { useStore } from './data/store.jsx';
+
+export default function App() {
+  const { state } = useStore();
+  const theme = state.settings?.theme || 'system';
+  const location = useLocation();
+
+  // Best-effort reminder scanner: check due goal/event reminders every 30s
+  // while the app is open, plus whenever it returns to the foreground.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  useEffect(() => {
+    const scan = () => runReminderScan(stateRef.current);
+    scan();
+    const id = setInterval(scan, 30000);
+    const onVisible = () => document.visibilityState === 'visible' && scan();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
+  // Apply the selected theme to the document root.
+  useEffect(() => {
+    const root = document.documentElement;
+    const apply = () => {
+      const dark =
+        theme === 'dark' ||
+        (theme === 'system' &&
+          window.matchMedia('(prefers-color-scheme: dark)').matches);
+      root.dataset.theme = dark ? 'dark' : 'light';
+    };
+    apply();
+    if (theme === 'system') {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      mq.addEventListener('change', apply);
+      return () => mq.removeEventListener('change', apply);
+    }
+  }, [theme]);
+
+  return (
+    <div className="app">
+      <main className="app-main" key={location.pathname}>
+        <Routes>
+          <Route path="/" element={<Navigate to="/goals" replace />} />
+          <Route path="/goals" element={<GoalsPage />} />
+          <Route path="/planner" element={<PlannerPage />} />
+          <Route path="/contacts" element={<ContactsPage />} />
+          <Route path="/contacts/:id" element={<ContactDetailPage />} />
+          <Route path="/map" element={<MapPage />} />
+          <Route path="/more" element={<MorePage />} />
+          <Route path="*" element={<Navigate to="/goals" replace />} />
+        </Routes>
+      </main>
+      <TabBar />
+    </div>
+  );
+}

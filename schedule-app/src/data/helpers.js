@@ -1,0 +1,285 @@
+// Small, dependency-free helpers for ids, dates, and time math.
+
+export function uid(prefix = 'id') {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+// --- Dates -----------------------------------------------------------------
+
+// Format a Date as a local YYYY-MM-DD string (avoids UTC off-by-one).
+export function toISODate(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function todayISO() {
+  return toISODate(new Date());
+}
+
+// Parse a YYYY-MM-DD string as a local Date at midnight.
+export function fromISODate(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function addDays(date, n) {
+  const d = date instanceof Date ? new Date(date) : fromISODate(date);
+  d.setDate(d.getDate() + n);
+  return d;
+}
+
+// Monday-based start of week for the given date.
+export function startOfWeek(date) {
+  const d = date instanceof Date ? new Date(date) : fromISODate(date);
+  const day = (d.getDay() + 6) % 7; // 0 = Monday
+  d.setDate(d.getDate() - day);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+// A week is keyed by the ISO date of its Monday.
+export function weekKey(date) {
+  return toISODate(startOfWeek(date));
+}
+
+export function weekDays(weekStart) {
+  const start = weekStart instanceof Date ? weekStart : fromISODate(weekStart);
+  return Array.from({ length: 7 }, (_, i) => addDays(start, i));
+}
+
+const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAY_LONG = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+];
+const MONTH = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+export function formatDayLabel(date) {
+  const d = date instanceof Date ? date : fromISODate(date);
+  return `${WEEKDAY_LONG[d.getDay()]}, ${MONTH[d.getMonth()]} ${d.getDate()}`;
+}
+
+export function formatShortDate(date) {
+  const d = date instanceof Date ? date : fromISODate(date);
+  return `${MONTH[d.getMonth()]} ${d.getDate()}`;
+}
+
+export function formatWeekRange(weekStart) {
+  const start = weekStart instanceof Date ? weekStart : fromISODate(weekStart);
+  const end = addDays(start, 6);
+  const sameMonth = start.getMonth() === end.getMonth();
+  const left = `${MONTH[start.getMonth()]} ${start.getDate()}`;
+  const right = sameMonth
+    ? `${end.getDate()}`
+    : `${MONTH[end.getMonth()]} ${end.getDate()}`;
+  return `${left} – ${right}`;
+}
+
+export function weekdayShort(date) {
+  const d = date instanceof Date ? date : fromISODate(date);
+  return WEEKDAY[d.getDay()];
+}
+
+export function isToday(iso) {
+  return iso === todayISO();
+}
+
+// Whole days between an ISO date and today (Infinity when no date).
+export function daysSince(iso) {
+  if (!iso) return Infinity;
+  return Math.floor((fromISODate(todayISO()) - fromISODate(iso)) / 86400000);
+}
+
+// Human "time ago" for a YYYY-MM-DD contact date.
+export function daysAgoLabel(iso) {
+  if (!iso) return 'Never';
+  const diff = Math.round(
+    (fromISODate(todayISO()) - fromISODate(iso)) / 86400000
+  );
+  if (diff < 0) return formatShortDate(iso);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  if (diff < 7) return `${diff} days ago`;
+  if (diff < 14) return 'Last week';
+  if (diff < 30) return `${Math.floor(diff / 7)} weeks ago`;
+  if (diff < 60) return 'Last month';
+  return `${Math.floor(diff / 30)} months ago`;
+}
+
+// --- Time-of-day -----------------------------------------------------------
+
+export function timeToMinutes(hhmm) {
+  if (!hhmm) return 0;
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+export function minutesToTime(mins) {
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+export function formatTime(hhmm) {
+  const mins = timeToMinutes(hhmm);
+  let h = Math.floor(mins / 60);
+  const m = mins % 60;
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12;
+  if (h === 0) h = 12;
+  return m === 0 ? `${h} ${ampm}` : `${h}:${String(m).padStart(2, '0')} ${ampm}`;
+}
+
+// --- Goals -----------------------------------------------------------------
+
+// The progress key for a goal in a given date context: daily goals track by
+// day, weekly goals by the week's Monday.
+export function goalKey(period, date) {
+  return period === 'daily' ? toISODate(date) : weekKey(date);
+}
+
+// --- Recurring events ------------------------------------------------------
+
+export const REPEAT_OPTIONS = [
+  { value: 'none', label: 'Does not repeat' },
+  { value: 'daily', label: 'Every day' },
+  { value: 'weekly', label: 'Every week' },
+  { value: 'biweekly', label: 'Every 2 weeks' },
+  { value: 'monthly', label: 'Every month' },
+];
+
+export function repeatLabel(value) {
+  return REPEAT_OPTIONS.find((o) => o.value === value)?.label || 'Does not repeat';
+}
+
+// Does an event occur on the given ISO date, honoring its repeat rule,
+// end date, and per-occurrence skips?
+export function occursOn(event, iso) {
+  const repeat = event.repeat || 'none';
+  if (repeat === 'none') return event.date === iso;
+  if (iso < event.date) return false;
+  if (event.repeatUntil && iso > event.repeatUntil) return false;
+  if ((event.skipDates || []).includes(iso)) return false;
+  const start = fromISODate(event.date);
+  const day = fromISODate(iso);
+  const diff = Math.round((day - start) / 86400000);
+  switch (repeat) {
+    case 'daily':
+      return true;
+    case 'weekly':
+      return diff % 7 === 0;
+    case 'biweekly':
+      return diff % 14 === 0;
+    case 'monthly':
+      return start.getDate() === day.getDate();
+    default:
+      return false;
+  }
+}
+
+// Is a specific occurrence marked done? Single events use the `done` flag;
+// recurring events track completed dates in `doneDates`.
+export function isOccurrenceDone(event, iso) {
+  if ((event.repeat || 'none') === 'none') return !!event.done;
+  return (event.doneDates || []).includes(iso);
+}
+
+// Pure recurrence-rule test (anchor / end date / frequency), ignoring skips
+// and per-occurrence overrides.
+export function matchesRule(event, iso) {
+  const repeat = event.repeat || 'none';
+  if (repeat === 'none') return event.date === iso;
+  if (iso < event.date) return false;
+  if (event.repeatUntil && iso > event.repeatUntil) return false;
+  const start = fromISODate(event.date);
+  const day = fromISODate(iso);
+  const diff = Math.round((day - start) / 86400000);
+  switch (repeat) {
+    case 'daily':
+      return true;
+    case 'weekly':
+      return diff % 7 === 0;
+    case 'biweekly':
+      return diff % 14 === 0;
+    case 'monthly':
+      return start.getDate() === day.getDate();
+    default:
+      return false;
+  }
+}
+
+// Build a display occurrence, merging any per-occurrence override on top of
+// the master event. `recDate` is the recurrence id (original rule date);
+// `occDate` is where it actually shows (an override may relocate it).
+function makeOccurrence(event, recDate, occDate, ov) {
+  const repeat = event.repeat || 'none';
+  return {
+    ...event,
+    recDate,
+    occDate,
+    // Pristine master fields, kept so an "edit all" can reset to the series base.
+    base: {
+      title: event.title,
+      start: event.start,
+      end: event.end,
+      contactId: event.contactId || '',
+      location: event.location || '',
+      notes: event.notes || '',
+      date: event.date,
+    },
+    title: ov?.title ?? event.title,
+    start: ov?.start ?? event.start,
+    end: ov?.end ?? event.end,
+    contactId: ov?.contactId ?? event.contactId ?? '',
+    location: ov?.location ?? event.location ?? '',
+    notes: ov?.notes ?? event.notes ?? '',
+    done: repeat === 'none' ? !!event.done : (event.doneDates || []).includes(recDate),
+    isException: !!ov,
+  };
+}
+
+// All occurrences of an event that DISPLAY on the given day. Usually 0 or 1,
+// but an override can relocate an occurrence from another day onto this one.
+export function expandEventOnDay(event, iso) {
+  const repeat = event.repeat || 'none';
+  if (repeat === 'none') {
+    return event.date === iso ? [makeOccurrence(event, iso, iso, null)] : [];
+  }
+  const overrides = event.overrides || {};
+  const skip = event.skipDates || [];
+  const out = [];
+  // In-place occurrence on its own rule date (unless moved elsewhere).
+  if (matchesRule(event, iso) && !skip.includes(iso)) {
+    const ov = overrides[iso];
+    if (!ov || !ov.date || ov.date === iso) out.push(makeOccurrence(event, iso, iso, ov || null));
+  }
+  // Occurrences relocated onto this day from a different rule date.
+  for (const rec of Object.keys(overrides)) {
+    const ov = overrides[rec];
+    if (ov && ov.date === iso && rec !== iso && matchesRule(event, rec) && !skip.includes(rec)) {
+      out.push(makeOccurrence(event, rec, iso, ov));
+    }
+  }
+  return out;
+}
